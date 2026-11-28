@@ -98,6 +98,18 @@ try:
         check("잘못된 작업명 → 404 + error JSON", bad.status_code == 404 and bad.json()["status"] == "error")
         idx = client.get("/")
         check("대시보드 HTML 응답", idx.status_code == 200 and "myHRRadar" in idx.text)
+
+        # 고도화 4: 기한 7일 이내 액션 경고 (완료·8일 이후 제외)
+        from datetime import timedelta as _td
+        from backend.utils import now as _now
+        _t0 = _now().date()
+        db.add_action("test-due-soon", "7일 이내 테스트", "테스트 규정", "red", (_t0 + _td(days=3)).isoformat())
+        db.add_action("test-due-far", "8일 이후 테스트", "테스트 규정", "red", (_t0 + _td(days=8)).isoformat())
+        db.add_action("test-due-done", "완료 테스트", "테스트 규정", "red", (_t0 + _td(days=2)).isoformat())
+        _done_id = next(a["id"] for a in db.list_actions() if a["title"] == "완료 테스트")
+        client.patch(f"/api/actions/{_done_id}", json={"status": "done"})
+        _due = [a["title"] for a in client.get("/api/dashboard").json()["data"]["due_soon"]]
+        check("기한 7일 이내 액션만 due_soon에 포함", "7일 이내 테스트" in _due and "8일 이후 테스트" not in _due and "완료 테스트" not in _due, str(_due))
 except ImportError as e:
     check("FastAPI TestClient 사용 가능", False, f"{e} (pip install httpx)")
 

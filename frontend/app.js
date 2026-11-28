@@ -121,6 +121,16 @@ function renderActions(d) {
   });
 }
 
+function renderDueBanner(d) {
+  const box = $("dueBanner");
+  const list = d.due_soon || [];
+  if (!list.length) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  box.innerHTML = `<b>⏰ 기한 7일 이내 액션 ${list.length}건</b><ul>` + list.map((a) =>
+    `<li>${a.d_day === 0 ? "오늘 마감" : "D-" + a.d_day} · ${esc(a.title)} <span>(${esc(a.regulation)} · 기한 ${esc(a.due)} · ${esc(a.owner)})</span></li>`
+  ).join("") + "</ul>";
+}
+
 function renderSchedule(d) {
   let html = '<div></div>' + DOW_KO.map((x) => `<div class="h">${x}</div>`).join("");
   for (const r of d.schedule) {
@@ -176,7 +186,7 @@ async function load() {
   try {
     const d = await api("/api/dashboard");
     state.data = d;
-    renderHeader(d); renderTabs(d); renderBrief(d); renderRadar(d); renderActions(d);
+    renderHeader(d); renderDueBanner(d); renderTabs(d); renderBrief(d); renderRadar(d); renderActions(d);
     renderSchedule(d); renderControls(d); renderLogs(d);
   } catch (e) { toast("대시보드 로드 실패: " + e.message); }
 }

@@ -5,6 +5,7 @@
 """
 import threading
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -16,7 +17,7 @@ from pydantic import BaseModel
 from . import collectors, db
 from .briefing import BUILDERS, run_job
 from .config import BRIEFINGS, CATCH_UP, FRONT_DIR, JOB_LABELS, SCHEDULE
-from .utils import KST, fail, log, now, ok
+from .utils import KST, fail, log, now, ok, parse_ymd
 
 DOW = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DOW_KO = {"mon": "월", "tue": "화", "wed": "수", "thu": "목", "fri": "금", "sat": "토", "sun": "일", "*": "매일"}
@@ -124,6 +125,13 @@ def dashboard():
     day_start = now().strftime("%Y-%m-%d 00:00:00")
     today_counts = db.count_items_since(day_start)
     pending = db.list_actions("pending")
+    # 기한 7일 이내(오늘 포함) · 완료 제외 → 대시보드 상단 경고
+    today = now().date()
+    due_soon = []
+    for a in pending:
+        d = parse_ymd(a.get("due"))
+        if d and today <= d <= today + timedelta(days=7):
+            due_soon.append({**a, "d_day": (d - today).days})
     radar = db.recent_items("radar", 12)
     rows = _schedule_rows()
     upcoming = sorted([r for r in rows if r["next_run"]], key=lambda r: r["next_run"])
@@ -143,6 +151,7 @@ def dashboard():
         },
         "briefings": latest,
         "radar": radar,
+        "due_soon": due_soon,
         "actions": db.list_actions(),
         "schedule": rows,
         "logs": db.recent_logs(40),

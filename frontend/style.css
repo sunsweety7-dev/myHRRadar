@@ -20,6 +20,12 @@ h2 { margin: 0 0 12px; font-size: 16px; color: var(--navy); }
 .badge.off { background: #f7dcdc; color: var(--red); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 3px rgba(74,222,128,.25); }
 
+.due-banner { background: #fff1f0; border: 1px solid #f5c2bd; border-left: 5px solid var(--red); border-radius: 12px; padding: 10px 14px; margin-bottom: 16px; color: #7a1d14; }
+.due-banner[hidden] { display: none; }
+.due-banner ul { margin: 6px 0 0; padding-left: 18px; }
+.due-banner li { margin: 2px 0; }
+.due-banner li span { color: #9b5a53; font-size: 12px; }
+
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
 .stat .k { color: var(--muted); font-size: 12px; }
