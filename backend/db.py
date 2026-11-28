@@ -137,12 +137,28 @@ def recent_items(category: str, limit: int = 10) -> list[dict]:
             "SELECT * FROM items WHERE category=? ORDER BY id DESC LIMIT ?", (category, limit))]
 
 
-def search_items(q: str, limit: int = 30) -> list[dict]:
-    like = f"%{q}%"
+def search_items(q: str = "", limit: int = 30, category: str | None = None,
+                 date_from: str | None = None, date_to: str | None = None) -> list[dict]:
+    """누적 DB 검색. 검색어·카테고리·수집일(YYYY-MM-DD, 양끝 포함) 조건을 자유롭게 조합한다."""
+    sql = "SELECT * FROM items WHERE 1=1"
+    args: list = []
+    if q:
+        like = f"%{q}%"
+        sql += " AND (title LIKE ? OR summary LIKE ?)"
+        args += [like, like]
+    if category:
+        sql += " AND category = ?"
+        args.append(category)
+    if date_from:
+        sql += " AND collected_at >= ?"
+        args.append(f"{date_from} 00:00:00")
+    if date_to:
+        sql += " AND collected_at <= ?"
+        args.append(f"{date_to} 23:59:59")
+    sql += " ORDER BY id DESC LIMIT ?"
+    args.append(limit)
     with conn() as c:
-        return [_row(r) for r in c.execute(
-            "SELECT * FROM items WHERE title LIKE ? OR summary LIKE ? ORDER BY id DESC LIMIT ?",
-            (like, like, limit))]
+        return [_row(r) for r in c.execute(sql, args)]
 
 
 def count_items_since(since: str) -> dict:

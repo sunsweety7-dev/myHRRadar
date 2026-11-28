@@ -32,7 +32,20 @@
     <div class="card">
       <div class="card-head">
         <h2>정기 브리핑</h2>
-        <div class="search"><input id="q" placeholder="누적 DB 검색 (예: 육아휴직)"><button id="qBtn">검색</button></div>
+        <div class="search">
+          <input id="q" placeholder="누적 DB 검색 (예: 육아휴직)">
+          <select id="qCat" title="분류">
+            <option value="">전체 분류</option>
+            <option value="news">뉴스</option>
+            <option value="ai">AI</option>
+            <option value="hiring">채용</option>
+            <option value="prec">판례</option>
+            <option value="radar">법령</option>
+          </select>
+          <input id="qFrom" type="date" title="수집일 시작">
+          <input id="qTo" type="date" title="수집일 종료">
+          <button id="qBtn">검색</button>
+        </div>
       </div>
       <nav id="tabs" class="tabs"></nav>
       <div id="briefMeta" class="brief-meta"></div>

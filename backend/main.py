@@ -3,13 +3,14 @@
 - 표준 JSON 응답 {"status","data","timestamp"} (CLAUDE.md 4번 룰)
 실행: python -m uvicorn backend.main:app --reload --port 8002
 """
+import re
 import threading
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -211,9 +212,22 @@ def patch_action(action_id: int, body: ActionPatch):
     return ok(row)
 
 
+CATEGORIES = ("news", "ai", "hiring", "prec", "radar")
+
+
 @app.get("/api/search")
-def search(q: str):
-    return ok(db.search_items(q.strip())) if q.strip() else ok([])
+def search(q: str = "", category: str | None = None,
+           date_from: str | None = Query(None, alias="from"), date_to: str | None = Query(None, alias="to"),
+           limit: int = 30):
+    q = q.strip()
+    for v in (date_from, date_to):
+        if v and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+            return JSONResponse(status_code=400, content=fail("날짜는 YYYY-MM-DD 형식이어야 합니다"))
+    if category and category not in CATEGORIES:
+        return JSONResponse(status_code=400, content=fail(f"카테고리는 {'/'.join(CATEGORIES)} 중 하나"))
+    if not (q or category or date_from or date_to):
+        return ok([])
+    return ok(db.search_items(q, min(max(limit, 1), 100), category, date_from, date_to))
 
 
 @app.get("/api/logs")

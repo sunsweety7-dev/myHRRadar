@@ -41,6 +41,8 @@ h2 { margin: 0 0 12px; font-size: 16px; color: var(--navy); }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .search { display: flex; gap: 6px; }
 .search input { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 220px; max-width: 50vw; font: inherit; }
+.search input[type="date"] { width: 140px; padding: 6px 8px; }
+.search select { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; background: #fff; }
 button { font: inherit; cursor: pointer; border: 0; border-radius: 8px; padding: 7px 12px; background: var(--navy); color: #fff; }
 button:disabled { opacity: .5; cursor: wait; }
 

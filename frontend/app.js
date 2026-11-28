@@ -172,11 +172,21 @@ function renderLogs(d) {
 
 async function doSearch() {
   const q = $("q").value.trim();
-  if (!q) return;
-  const rows = await api(`/api/search?q=${encodeURIComponent(q)}`);
+  const cat = $("qCat").value, from = $("qFrom").value, to = $("qTo").value;
+  if (!q && !cat && !from && !to) return;
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (cat) params.set("category", cat);
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  let rows;
+  try { rows = await api(`/api/search?${params}`); }
+  catch (e) { toast("검색 실패: " + e.message); return; }
+  const desc = [q && `"${q}"`, cat && `분류: ${$("qCat").selectedOptions[0].text}`,
+    from && `${from} 이후`, to && `${to} 이전`].filter(Boolean).join(" · ");
   state.searchMode = true;
   renderTabs(state.data);
-  $("briefMeta").textContent = `누적 DB 검색 결과 · "${q}" · ${rows.length}건`;
+  $("briefMeta").textContent = `누적 DB 검색 결과 · ${desc} · ${rows.length}건`;
   $("brief").innerHTML = rows.length ? "<ol>" + rows.map((r) =>
     `<li><a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)}</a> <span style="color:#6b7486;font-size:12px">· ${esc(r.category)} · ${esc(r.published || r.collected_at)} · ${esc(r.source)}</span>${(r.meta.regs || []).length ? `<div style="font-size:12px;color:#1f3a5f">🏷 ${r.meta.regs.map(esc).join(", ")}</div>` : ""}</li>`).join("") + "</ol>"
     : '<div class="empty">검색 결과가 없습니다.</div>';

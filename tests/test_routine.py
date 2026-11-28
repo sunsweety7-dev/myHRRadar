@@ -94,6 +94,22 @@ try:
         check("액션 상태 변경 API", p["data"]["status"] == "doing")
         s = client.get("/api/search", params={"q": "근로기준법"}).json()
         check("누적 DB 검색 API", s["status"] == "success" and len(s["data"]) >= 1)
+        # 고도화 3: 카테고리·기간 필터
+        s2 = client.get("/api/search", params={"category": "news"}).json()
+        check("검색: 검색어 없이 카테고리 필터만", s2["status"] == "success" and len(s2["data"]) >= 1
+              and all(x["category"] == "news" for x in s2["data"]))
+        s3 = client.get("/api/search", params={"q": "근로기준법", "category": "radar"}).json()
+        check("검색: 검색어+카테고리 조합", all(x["category"] == "radar" for x in s3["data"]))
+        from backend.utils import now as _now
+        today_s = _now().date().isoformat()
+        s4 = client.get("/api/search", params={"from": today_s, "to": today_s}).json()
+        check("검색: 기간 필터(오늘 수집분)", s4["status"] == "success" and len(s4["data"]) >= 1)
+        s5 = client.get("/api/search", params={"from": "2000-01-01", "to": "2000-01-02"}).json()
+        check("검색: 기간 필터(범위 밖은 0건)", s5["status"] == "success" and s5["data"] == [])
+        bad_d = client.get("/api/search", params={"from": "2026/11/28"})
+        check("검색: 잘못된 날짜 → 400 + error JSON", bad_d.status_code == 400 and bad_d.json()["status"] == "error")
+        bad_c = client.get("/api/search", params={"category": "nope"})
+        check("검색: 잘못된 카테고리 → 400", bad_c.status_code == 400)
         bad = client.post("/api/run/unknown")
         check("잘못된 작업명 → 404 + error JSON", bad.status_code == 404 and bad.json()["status"] == "error")
         idx = client.get("/")
