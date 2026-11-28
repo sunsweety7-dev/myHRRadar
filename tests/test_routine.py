@@ -13,6 +13,7 @@ os.environ.update({
     "LAW_OC": "",            # 키 없음 → 법령/판례 DEMO
     "NEWS_OFFLINE": "1",     # 뉴스 DEMO
     "CATCH_UP": "0",
+    "HR_REG_PATH": str(Path(__file__).resolve().parent / "sample_regulations.json"),  # 예시 매핑으로 고정 검증
 })
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

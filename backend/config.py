@@ -22,7 +22,7 @@ _load_env()
 DB_PATH = Path(os.getenv("HR_DB_PATH", BASE_DIR / "backend" / "hr_intel.db"))
 BRIEF_DIR = Path(os.getenv("HR_BRIEF_DIR", BASE_DIR / "briefings"))
 FRONT_DIR = BASE_DIR / "frontend"
-REG_PATH = BASE_DIR / "regulations" / "regulations.json"
+REG_PATH = Path(os.getenv("HR_REG_PATH", BASE_DIR / "regulations" / "regulations.json"))
 
 LAW_OC = os.getenv("LAW_OC", "").strip()          # 국가법령정보 Open API 인증값
 NEWS_OFFLINE = os.getenv("NEWS_OFFLINE", "0") == "1"  # 1이면 뉴스도 DEMO 데이터 사용
