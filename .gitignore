@@ -1,0 +1,6 @@
+.env
+*.db
+briefings/
+__pycache__/
+*.pyc
+.venv/

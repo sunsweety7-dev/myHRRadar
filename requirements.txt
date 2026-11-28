@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+requests
+pydantic
+apscheduler>=3.10,<4
+tzdata

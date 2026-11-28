@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>myHRRadar</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>myHRRadar</h1>
+      <p class="sub">HR Intelligence Radar · 정기 브리핑 + 법령 레이더</p>
+    </div>
+    <div class="badges">
+      <span id="modeBadge" class="badge">법령 API -</span>
+      <span id="schedBadge" class="badge live"><i class="dot"></i>24/7 Scheduler</span>
+    </div>
+  </header>
+
+  <section class="stats">
+    <div class="stat"><span class="k">오늘 신규 수집</span><b id="stToday">-</b><small id="stTodaySub"></small></div>
+    <div class="stat red"><span class="k">🔴 개정 필요 (미완료)</span><b id="stRed">-</b><small>사규 연결 · 시행 90일 이내</small></div>
+    <div class="stat"><span class="k">진행 필요 액션</span><b id="stActions">-</b><small>담당·기한 관리</small></div>
+    <div class="stat"><span class="k">다음 자동 실행</span><b id="stNext" class="sm">-</b><small id="stNextSub"></small></div>
+  </section>
+
+  <section class="grid">
+    <div class="card">
+      <div class="card-head">
+        <h2>정기 브리핑</h2>
+        <div class="search"><input id="q" placeholder="누적 DB 검색 (예: 육아휴직)"><button id="qBtn">검색</button></div>
+      </div>
+      <nav id="tabs" class="tabs"></nav>
+      <div id="briefMeta" class="brief-meta"></div>
+      <article id="brief" class="md">브리핑을 불러오는 중…</article>
+    </div>
+
+    <aside class="side">
+      <div class="card radar">
+        <h2>⚖️ 법령 레이더</h2>
+        <p class="hint">법령 버전 비교(diff) → 사규 대조</p>
+        <ul id="radarList" class="radar-list"></ul>
+      </div>
+      <div class="card">
+        <h2>✅ 액션 트래커</h2>
+        <ul id="actionList" class="action-list"></ul>
+      </div>
+    </aside>
+  </section>
+
+  <section class="grid bottom">
+    <div class="card">
+      <h2>Weekly Automation Schedule <span class="hint">· 한국시간 기준 · MOM 제외</span></h2>
+      <div id="schedule" class="schedule"></div>
+      <div class="legend"><span class="lg intel"></span>정보 수집 <span class="lg dev"></span>HR 전문성 <span class="lg biz"></span>기업 동향 <span class="lg radar"></span>법령 레이더</div>
+    </div>
+    <div class="card control">
+      <h2>Manual Control Panel</h2>
+      <div id="controls" class="controls"></div>
+      <div class="log-panel">
+        <div class="log-head">AI 에이전트 실시간 로그</div>
+        <div id="logs" class="logs"></div>
+      </div>
+    </div>
+  </section>
+  <footer>판정·개정안은 초안입니다. 확정은 담당자(필요 시 노무사) 검토 후 진행하세요. · 메일은 초안까지만 생성</footer>
+</div>
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
