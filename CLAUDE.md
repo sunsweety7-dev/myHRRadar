@@ -47,3 +47,10 @@ HR 정기 브리핑 5종과 법령 레이더를 하나로 묶은 HR Intelligence
 - 서버: `run.bat` 또는 `python -m uvicorn backend.main:app --reload --port 8002`
 - 검증: `python tests/test_routine.py`
 - 대시보드: http://127.0.0.1:8002
+- 상시 실행: `scripts/register_task.ps1 -Action Register` (로그온 시 `scripts/start_server.ps1`로 서버 자동 시작), 해제는 `-Action Unregister`
+
+## 7. 저장소·브랜치
+- 원격(origin): https://github.com/sunsweety7-dev/myHRRadar.git (개인 GitHub)
+- 기본 브랜치: `master` → `origin/master`로 푸시한다. (이전 표기 `main`은 사용하지 않는다)
+- 커밋 전 `python tests/test_routine.py` 전체 통과, `.env`·`*.db`·`briefings/`·`logs/` 미포함 확인
+- 푸시는 사용자 확인 후에만 한다
