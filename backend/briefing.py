@@ -2,7 +2,7 @@
 모든 항목에 출처 링크와 '우리 회사 영향(관련 사규)'을 붙인다."""
 from datetime import timedelta
 
-from . import collectors, db
+from . import ceo_report, collectors, db
 from .config import BRIEF_DIR, BRIEFINGS, JOB_LABELS
 from .radar import LEVEL_ICON, load_regulations, reg_label, regs_by_text, run_radar
 from .utils import fmt_ymd, log, now, uid_of
@@ -215,7 +215,16 @@ def build_weekly() -> dict:
     if top_news:
         lines += ["## 📰 이번 주 주요 뉴스 Top 5", *_news_lines(top_news), ""]
     lines += ["> 이 문서는 CEO 주간 보고 초안입니다. 판정·개정안은 담당자 검토 후 확정하세요."]
-    return _save("weekly", title, lines, len(radar_week) + len(precs))
+    res = _save("weekly", title, lines, len(radar_week) + len(precs))
+    # 고도화 2: CEO 보고용 1페이지 HTML. 실패해도 주간 Markdown 저장 결과는 그대로 돌려준다.
+    try:
+        res["ceo_html"] = ceo_report.write_weekly_html({
+            "since": since[:10], "generated": now().strftime("%Y-%m-%d"), "counts": counts, "lv": lv,
+            "pending": pending, "radar": radar_week, "news": top_news,
+        })
+    except Exception as e:  # noqa: BLE001 - 보고서 부가 산출물의 실패가 브리핑 전체를 막지 않게 한다
+        log(f"CEO HTML 저장 실패({type(e).__name__}) · 주간 본문은 저장됨", "briefing.build_weekly", "ceo_report")
+    return res
 
 
 BUILDERS = {"news": build_news, "ai": build_ai, "hiring": build_hiring, "labor": build_labor, "weekly": build_weekly}

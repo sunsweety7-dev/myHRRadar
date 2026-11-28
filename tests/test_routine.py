@@ -75,6 +75,22 @@ check("DEMO 데이터는 (DEMO) 표기", "(DEMO)" in labor)
 weekly = db.latest_briefing("weekly")["body_md"]
 check("금요 브리핑: 요약표·액션 진척 포함", "한 주 요약" in weekly and "액션 진척" in weekly)
 
+# 고도화 2: CEO 보고용 1페이지 HTML
+from backend.ceo_report import render_weekly_html  # noqa: E402
+evil = {"since": "2026-11-21", "generated": "2026-11-28", "counts": {"news": 1},
+        "lv": {"red": 1, "yellow": 0, "green": 0}, "pending": [],
+        "news": [{"title": "<script>alert(1)</script>", "link": "javascript:alert(1)", "source": "x"}],
+        "radar": [{"title": "<b>x</b>", "link": "https://www.law.go.kr/a", "summary": "s", "level": "red",
+                   "meta": {"regs": ["취업규칙 <i>"]}}]}
+html_out = render_weekly_html(evil)
+check("CEO HTML: 특수문자 이스케이프", "<script>alert" not in html_out and "&lt;script&gt;" in html_out)
+check("CEO HTML: javascript: 링크 차단", "javascript:alert" not in html_out and 'href="#"' in html_out)
+check("CEO HTML: http(s) 링크 유지", "https://www.law.go.kr/a" in html_out)
+r_w = run_job("weekly")
+ceo_path = Path(r_w["result"].get("ceo_html", ""))
+check("CEO HTML: 주간 실행 시 파일 저장", ceo_path.exists() and "주간 HR 보고" in ceo_path.read_text(encoding="utf-8"),
+      ceo_path.name)
+
 before = len(db.recent_items("news", 100))
 run_job("news")
 check("뉴스 재수집 시 중복 적재 없음", len(db.recent_items("news", 100)) == before)
