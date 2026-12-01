@@ -153,6 +153,38 @@ from backend import briefing as _b, collectors as _col, llm as _llm  # noqa: E40
 from backend.utils import now as _now2  # noqa: E402
 
 check("LLM 미설정 시 OFF·호출 안 함", _llm.mode() == "OFF" and _llm.enrich_news([{"title": "t"}]) is None)
+from backend import config as _cfg  # noqa: E402
+import json as _json  # noqa: E402
+import subprocess as _sp  # noqa: E402
+
+
+class _R:
+    def __init__(self, out, rc=0):
+        self.stdout, self.stderr, self.returncode = out, "", rc
+
+
+_saved = (_cfg.LLM_ENABLED, _cfg.LLM_BACKEND, _cfg.CLAUDE_CLI, _sp.run)
+_calls = []
+try:
+    _cfg.LLM_ENABLED, _cfg.LLM_BACKEND, _cfg.CLAUDE_CLI = True, "claude_cli", __file__  # 존재하는 파일을 실행 파일로 가정
+    _sp.run = lambda cmd, **kw: (_calls.append((cmd, kw)), _R(_json.dumps(
+        {"type": "result", "subtype": "success", "is_error": False, "structured_output": {"ok": "yes"}})))[1]
+    got = _llm.ask_json("sys", "user", {"type": "object"}, "test")
+    cmd, kw = _calls[0]
+    check("구독 방식: structured_output 반환", got == {"ok": "yes"})
+    check("구독 방식: 도구·MCP·세션 저장 끔, 스키마 전달",
+          all(x in cmd for x in ("-p", "--json-schema", "--strict-mcp-config", "--no-session-persistence"))
+          and cmd[cmd.index("--tools") + 1] == "")
+    check("구독 방식: API 키를 하위 프로세스에 넘기지 않음",
+          "ANTHROPIC_API_KEY" not in kw["env"] and kw["cwd"] != str(Path(__file__).resolve().parent.parent))
+    _sp.run = lambda cmd, **kw: _R(_json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True}))
+    check("구독 방식: 오류 응답이면 None(폴백)", _llm.ask_json("s", "u", {"type": "object"}, "test") is None)
+    _sp.run = lambda cmd, **kw: _R("not json", 1)
+    check("구독 방식: 출력 해석 실패면 None(폴백)", _llm.ask_json("s", "u", {"type": "object"}, "test") is None)
+    check("구독 방식: 모드 표시", _llm.mode() == "ON (Claude 구독)")
+finally:
+    _cfg.LLM_ENABLED, _cfg.LLM_BACKEND, _cfg.CLAUDE_CLI, _sp.run = _saved
+
 check("병합 사건명 중복 제거", _b.clean_case_name("임금·임금·손해배상") == "임금·손해배상")
 
 _orig_search = _col.search_precedents

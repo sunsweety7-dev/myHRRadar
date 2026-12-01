@@ -125,7 +125,7 @@ function renderOpsBanner(d) {
   const box = $("opsBanner");
   const list = d.alerts || [];
   const lb = $("llmBadge");
-  if (lb) { lb.textContent = "AI 보강 " + (d.llm_mode || "-"); lb.className = "badge " + (d.llm_mode === "ON" ? "livekey" : "demo"); }
+  if (lb) { lb.textContent = "AI 보강 " + (d.llm_mode || "-"); lb.className = "badge " + (String(d.llm_mode || "").startsWith("ON") ? "livekey" : "demo"); }
   if (!list.length) { box.hidden = true; box.innerHTML = ""; return; }
   box.hidden = false;
   box.innerHTML = `<b>⚠️ 운영 점검 필요 ${list.length}건</b><ul>` + list.map((a) =>

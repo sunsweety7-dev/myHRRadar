@@ -1,11 +1,19 @@
 """LLM 보강 단계 (수집 → 적재 → 판정 → **산출 보강**).
 
+- 호출 수단 두 가지 (config.LLM_BACKEND):
+  claude_cli = 로그인된 Claude Code를 `claude -p`로 헤드리스 호출 (구독 사용량, API 키 불필요)
+  api        = Anthropic API (ANTHROPIC_API_KEY, 사용량 과금)
 - 공개 자료(뉴스 제목·판례 사건명·사규 조항명)만 보낸다. 개인 식별 정보는 보내지 않는다 (CLAUDE.md 5번 룰).
-- 키(ANTHROPIC_API_KEY)는 .env에서만 읽고, 로그에 남기지 않는다.
+- 키(ANTHROPIC_API_KEY)는 .env에서만 읽고, 로그에 남기지 않는다. 구독 방식 호출에는 키를 넘기지 않는다.
 - 미설정·오류·거절 시 None을 돌려준다. 호출부는 None이면 기존 규칙 기반 산출로 폴백한다.
   폴백 로그 문구에는 'LLM … 폴백'을 넣어 대시보드 운영 경고가 집계할 수 있게 한다.
 """
 import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 
 from . import config
 from .utils import log
@@ -13,14 +21,37 @@ from .utils import log
 _client = None
 
 
+def cli_path() -> str | None:
+    """claude.exe 경로. 작업 스케줄러 환경은 PATH가 다를 수 있어 기본 설치 위치도 본다."""
+    if config.CLAUDE_CLI:
+        return config.CLAUDE_CLI if Path(config.CLAUDE_CLI).exists() else None
+    found = shutil.which("claude")
+    if found:
+        return found
+    for cand in (Path.home() / ".local" / "bin" / "claude.exe", Path.home() / ".local" / "bin" / "claude"):
+        if cand.exists():
+            return str(cand)
+    return None
+
+
 def enabled() -> bool:
-    return bool(config.LLM_ENABLED and config.ANTHROPIC_API_KEY)
+    if not config.LLM_ENABLED:
+        return False
+    if config.LLM_BACKEND == "api":
+        return bool(config.ANTHROPIC_API_KEY)
+    if config.LLM_BACKEND == "claude_cli":
+        return cli_path() is not None
+    return False
 
 
 def mode() -> str:
     if not config.LLM_ENABLED:
         return "OFF"
-    return "ON" if config.ANTHROPIC_API_KEY else "OFF (키 없음)"
+    if config.LLM_BACKEND == "api":
+        return "ON (API)" if config.ANTHROPIC_API_KEY else "OFF (API 키 없음)"
+    if config.LLM_BACKEND == "claude_cli":
+        return "ON (Claude 구독)" if cli_path() else "OFF (claude 실행 파일 없음)"
+    return f"OFF (알 수 없는 방식: {config.LLM_BACKEND})"
 
 
 def _get_client():
@@ -36,6 +67,47 @@ def ask_json(system: str, user: str, schema: dict, where: str) -> dict | None:
     """JSON 스키마로 응답을 받는다. 실패하면 None."""
     if not enabled():
         return None
+    if config.LLM_BACKEND == "claude_cli":
+        return _ask_cli(system, user, schema, where)
+    return _ask_api(system, user, schema, where)
+
+
+def _ask_cli(system: str, user: str, schema: dict, where: str) -> dict | None:
+    """로그인된 Claude Code를 헤드리스로 부른다.
+    - 도구 없음(--tools ""), MCP 없음, 세션 저장 안 함 → 순수 텍스트 생성만 한다.
+    - 프로젝트 CLAUDE.md를 읽지 않도록 임시 폴더에서 실행한다.
+    - 환경변수에서 API 키를 빼서 구독 로그인으로 동작하게 한다."""
+    exe = cli_path()
+    cmd = [exe, "-p", "--output-format", "json", "--json-schema", json.dumps(schema, ensure_ascii=False),
+           "--model", config.LLM_CLI_MODEL, "--effort", config.LLM_EFFORT,
+           "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+           "--system-prompt", system]
+    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+    try:
+        r = subprocess.run(cmd, input=user, capture_output=True, text=True, encoding="utf-8",
+                           cwd=tempfile.gettempdir(), env=env, timeout=config.LLM_CLI_TIMEOUT,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        log(f"LLM(구독) 시간 초과({config.LLM_CLI_TIMEOUT}초) → 규칙 기반 폴백", where, "Claude Code")
+        return None
+    except OSError as e:
+        log(f"LLM(구독) 실행 실패({type(e).__name__}) → 규칙 기반 폴백", where, "Claude Code")
+        return None
+    try:
+        out = json.loads(r.stdout or "")
+    except ValueError:
+        err = (r.stderr or r.stdout or "").strip().splitlines()[-1:] or ["출력 없음"]
+        log(f"LLM(구독) 응답 해석 실패(rc={r.returncode}: {err[0][:120]}) → 규칙 기반 폴백", where, "Claude Code")
+        return None
+    data = out.get("structured_output")
+    if out.get("is_error") or out.get("subtype") != "success" or not isinstance(data, dict):
+        reason = out.get("subtype") or out.get("terminal_reason") or "unknown"
+        log(f"LLM(구독) 오류({reason}) → 규칙 기반 폴백", where, "Claude Code")
+        return None
+    return data
+
+
+def _ask_api(system: str, user: str, schema: dict, where: str) -> dict | None:
     try:
         import anthropic
     except ImportError:

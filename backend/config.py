@@ -29,11 +29,18 @@ NEWS_OFFLINE = os.getenv("NEWS_OFFLINE", "0") == "1"  # 1이면 뉴스도 DEMO �
 CATCH_UP = os.getenv("CATCH_UP", "1") == "1"      # 서버 시작 시 놓친 브리핑 보충 실행
 CATCH_UP_DAYS = int(os.getenv("CATCH_UP_DAYS", "7"))  # 마지막 성공 이후 며칠 전 예정분까지 보충할지
 
-# LLM 보강 단계 (Claude API). 키가 없거나 LLM_ENABLED=0이면 규칙 기반 산출로 동작한다.
+# LLM 보강 단계. LLM_ENABLED=0이거나 사용할 수단이 없으면 규칙 기반 산출로 동작한다.
+#   LLM_BACKEND=claude_cli : 로그인된 Claude Code(구독)를 헤드리스로 호출 (API 키 불필요)
+#   LLM_BACKEND=api        : Anthropic API (ANTHROPIC_API_KEY 필요)
+#   미지정 시: API 키가 있으면 api, 없으면 claude_cli
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
 LLM_ENABLED = os.getenv("LLM_ENABLED", "1") == "1"
-LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5-5")
+LLM_BACKEND = os.getenv("LLM_BACKEND", "api" if ANTHROPIC_API_KEY else "claude_cli").strip()
+LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5-5")   # api 방식 모델
+LLM_CLI_MODEL = os.getenv("LLM_CLI_MODEL", "opus")      # 구독 방식 모델 별칭 (opus | sonnet | haiku)
 LLM_EFFORT = os.getenv("LLM_EFFORT", "low")       # low | medium | high — 요약·분류 위주라 low로 시작
+LLM_CLI_TIMEOUT = int(os.getenv("LLM_CLI_TIMEOUT", "600"))  # 구독 방식 1회 호출 제한 시간(초)
+CLAUDE_CLI = os.getenv("CLAUDE_CLI", "").strip()           # claude.exe 경로 (비우면 자동 탐색)
 
 # 판례 수집 품질 기준
 PREC_MAX_AGE_YEARS = int(os.getenv("PREC_MAX_AGE_YEARS", "10"))  # 이보다 오래된 판례는 학습 카드에서 제외

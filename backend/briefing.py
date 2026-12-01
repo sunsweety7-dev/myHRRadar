@@ -152,6 +152,14 @@ def _header(btype: str, summary: str) -> tuple[str, list[str]]:
 AI_NOTE = "> 🤖 해설은 기사 제목을 바탕으로 AI가 작성한 초안입니다. 사실관계는 원문 링크로 확인하세요."
 
 
+def _with_recent(category: str, new: list[dict], n: int) -> list[dict]:
+    """신규가 적은 날(재실행·보충 직후 등)에는 최근 수집분으로 후보를 채운다. 신규가 앞에 온다."""
+    if len(new) >= n:
+        return new
+    uids = {x["uid"] for x in new}
+    return new + [x for x in db.recent_items(category, n * 2) if x["uid"] not in uids][: n - len(new)]
+
+
 def _three_lines(ai: dict | None) -> list[str]:
     summary = [x for x in (ai or {}).get("three_line_summary", []) if x][:3]
     if not summary:
@@ -168,7 +176,7 @@ def build_news() -> dict:
         new += collect_news("news", cfg["queries"], 6, cfg["fallback_window"])
         widened = True
     new = _sort_impact_first(new)
-    items = new or db.recent_items("news", 12)
+    items = _with_recent("news", new, 15)
     impact = sum(1 for i in items if (i.get("meta") or {}).get("regs"))
     title, lines = _header("news", f"신규 {len(new)}건 · 사규 관련 {impact}건"
                            + (" · 검색 범위 48시간으로 확대" if widened else ""))
@@ -207,7 +215,7 @@ def build_news() -> dict:
 
 def build_ai() -> dict:
     new = _sort_impact_first(collect_news("ai", BRIEFINGS["ai"]["queries"]))
-    items = new or db.recent_items("ai", 8)
+    items = _with_recent("ai", new, 8)
     title, lines = _header("ai", f"신규 {len(new)}건")
     cands = items[:12]
     ai = llm.enrich_ai(cands)
