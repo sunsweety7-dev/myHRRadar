@@ -37,6 +37,9 @@ myHRRadar/
 
 서버가 꺼져 있던 동안 놓친 오늘 작업은 서버 시작 시 자동 보충 실행된다.
 
+가동 전 기간은 소급 수집할 수 있다: `python -m backend.backfill --from 2026-11-01 --to 2026-11-27`
+(소급 항목은 "소급 수집"으로 표시, 과거 날짜 브리핑은 만들지 않고 기간 리포트 1건만 남긴다)
+
 ## 실행
 ```
 python -m pip install -r requirements.txt

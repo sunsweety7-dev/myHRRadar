@@ -267,5 +267,48 @@ except ImportError as e:
 log_row = db.recent_logs(1)[0]
 check("로그 저장 ([시간] 메시지 - 위치(출처))", all(log_row[k] for k in ("ts", "message", "location", "source")))
 
+# ---------- 소급 수집(백필) ----------
+from datetime import date as _date  # noqa: E402
+from backend import backfill as _bf, collectors as _col  # noqa: E402
+
+_saved_bf = (_bf.news_range, _col._law_api, _bf.PAUSE)
+try:
+    _bf.PAUSE = 0
+    _bf.news_range = lambda q, s, e, limit=10: [
+        {"title": f"{q} 육아휴직 제도 개편 {s} - 테스트일보", "link": f"https://example.com/{q}/{s}",
+         "source": "테스트일보", "published": f"{s} 10:00", "date": s}]
+
+    def _fake_law_api(params):
+        if params["target"] == "law":
+            return {"LawSearch": {"totalCnt": "2", "law": [
+                {"법령명한글": "근로기준법 시행령", "법령ID": "9001", "법령일련번호": "777001",
+                 "공포일자": "20261105", "시행일자": "20261105", "제개정구분명": "일부개정"},
+                {"법령명한글": "가정보호심판규칙", "법령ID": "9002", "법령일련번호": "777002",
+                 "공포일자": "20261103", "시행일자": "20261103"}]}}, None
+        return {"PrecSearch": {"prec": [{"사건번호": "2026다9999", "사건명": "해고무효확인·해고무효확인",
+                                         "선고일자": "2026.11.06", "법원명": "대법원"}]}}, None
+    _col._law_api = _fake_law_api
+    briefs_before = len(db.list_briefings(limit=999))
+    r = _bf.run_backfill(_date(2026, 11, 1), _date(2026, 11, 14))
+    hits = r["laws"]["watched_hits"]
+    check("백필: 공포 법령 전체 중 감시 법령(시행령 포함)만 판정",
+          r["laws"]["total_promulgated"] == 2 and len(hits) == 1 and hits[0]["meta"]["law_name"] == "근로기준법 시행령")
+    bf_items = [x for x in db.search_items("", 500) if x["meta"].get("backfill")]
+    check("백필: 소급 표시·기준일(발행·공포·선고일)로 적재",
+          bool(bf_items) and all(x["meta"].get("backfilled_at") for x in bf_items)
+          and any(x["category"] == "radar" and x["collected_at"].startswith("2026-11-05") for x in bf_items)
+          and any(x["category"] == "prec" and x["collected_at"].startswith("2026-11-06") for x in bf_items))
+    check("백필: 뉴스 3개 분야 적재·사규 태깅", all(r["news"][c]["new"] > 0 for c in ("news", "ai", "hiring"))
+          and sum(v["regs_tagged"] for v in r["news"].values()) > 0)
+    check("백필: 법령 스냅샷·과거 브리핑은 만들지 않음",
+          db.last_snapshot("9001") is None and len(db.list_briefings(limit=999)) == briefs_before)
+    check("백필: 기간 요약 리포트 생성",
+          Path(r["report"]).exists() and "소급 수집 리포트" in Path(r["report"]).read_text(encoding="utf-8"))
+    r2 = _bf.run_backfill(_date(2026, 11, 1), _date(2026, 11, 14))
+    check("백필: 재실행해도 중복 적재 없음", sum(v["new"] for v in r2["news"].values()) == 0 and r2["precs"]["new"] == 0)
+    check("최근 항목 조회는 소급분보다 실시간 수집분 우선", not db.recent_items("news", 1)[0]["meta"].get("backfill"))
+finally:
+    _bf.news_range, _col._law_api, _bf.PAUSE = _saved_bf
+
 print(f"\n결과: {sum(results)}/{len(results)} 통과")
 sys.exit(0 if all(results) else 1)

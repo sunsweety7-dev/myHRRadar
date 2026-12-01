@@ -114,7 +114,7 @@ def insert_item(item: dict) -> bool:
                VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (item["uid"], item["category"], item["title"], item.get("link"), item.get("source"),
              item.get("published"), item.get("summary"), item.get("level"),
-             json.dumps(item.get("meta") or {}, ensure_ascii=False), now_str()),
+             json.dumps(item.get("meta") or {}, ensure_ascii=False), item.get("collected_at") or now_str()),
         )
         return cur.rowcount == 1
 
@@ -134,7 +134,7 @@ def items_since(category: str | None, since: str, limit: int = 50) -> list[dict]
 def recent_items(category: str, limit: int = 10) -> list[dict]:
     with conn() as c:
         return [_row(r) for r in c.execute(
-            "SELECT * FROM items WHERE category=? ORDER BY id DESC LIMIT ?", (category, limit))]
+            "SELECT * FROM items WHERE category=? ORDER BY collected_at DESC, id DESC LIMIT ?", (category, limit))]
 
 
 def search_items(q: str = "", limit: int = 30, category: str | None = None,

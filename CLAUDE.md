@@ -55,6 +55,10 @@ HR 정기 브리핑 5종과 법령 레이더를 하나로 묶은 HR Intelligence
 - 검증: `python tests/test_routine.py`
 - 대시보드: http://127.0.0.1:8002
 - 놓친 작업 보충: 서버 시작 시 '마지막 예정 시각 이후 성공 기록이 없는 작업'을 1회씩 실행 (최대 `CATCH_UP_DAYS`=7일)
+- 소급 수집(백필): `python -m backend.backfill --from YYYY-MM-DD --to YYYY-MM-DD`
+  - 뉴스는 Google News 날짜 범위 검색, 법령은 공포일자 범위 전체 조회 후 감시 법령(시행령·시행규칙 포함)만 판정, 판례는 선고일자 범위.
+  - 소급 항목은 `meta.backfill=True`·`meta.backfilled_at`(실제 수집 시각), `collected_at`은 기준일(발행·공포·선고일). 오늘 브리핑에 섞이지 않는다.
+  - 법령 스냅샷·과거 날짜 브리핑은 만들지 않는다. 결과는 `briefings/backfill_<기간>.md` 리포트 1건. 재실행해도 중복 적재 없음.
 - 상시 실행: `scripts/register_task.ps1 -Action Register` (로그온 시 `scripts/start_server.ps1`로 서버 자동 시작), 해제는 `-Action Unregister`
 
 ## 7. 저장소·브랜치

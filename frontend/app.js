@@ -101,7 +101,7 @@ function renderRadar(d) {
   $("radarList").innerHTML = d.radar.length ? d.radar.map((r) => `
     <li class="ri ${r.level}">
       <a href="${esc(r.link)}" target="_blank" rel="noopener">${icon[r.level] || ""} ${esc(r.title)}</a>
-      <div class="s">${esc(r.summary)} · ${esc(r.source)}</div>
+      <div class="s">${esc(r.summary)} · ${esc(r.source)}${r.meta.backfill ? " · 소급 수집" : ""}</div>
       <div class="regs">${(r.meta.regs || []).length ? "관련 사규: " + r.meta.regs.map(esc).join(", ") : "연결 사규 없음 (참고)"}</div>
     </li>`).join("") : '<li class="empty">감지된 변경이 없습니다. "법령 레이더" 실행으로 점검하세요.</li>';
 }
@@ -199,7 +199,7 @@ async function doSearch() {
   renderTabs(state.data);
   $("briefMeta").textContent = `누적 DB 검색 결과 · ${desc} · ${rows.length}건`;
   $("brief").innerHTML = rows.length ? "<ol>" + rows.map((r) =>
-    `<li><a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)}</a> <span style="color:#6b7486;font-size:12px">· ${esc(r.category)} · ${esc(r.published || r.collected_at)} · ${esc(r.source)}</span>${(r.meta.regs || []).length ? `<div style="font-size:12px;color:#1f3a5f">🏷 ${r.meta.regs.map(esc).join(", ")}</div>` : ""}</li>`).join("") + "</ol>"
+    `<li><a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)}</a> <span style="color:#6b7486;font-size:12px">· ${esc(r.category)} · ${esc(r.published || r.collected_at)} · ${esc(r.source)}${r.meta.backfill ? " · 소급 수집" : ""}</span>${(r.meta.regs || []).length ? `<div style="font-size:12px;color:#1f3a5f">🏷 ${r.meta.regs.map(esc).join(", ")}</div>` : ""}</li>`).join("") + "</ol>"
     : '<div class="empty">검색 결과가 없습니다.</div>';
 }
 
