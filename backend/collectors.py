@@ -3,6 +3,7 @@
 - 국가법령정보 Open API: 법령(target=law) / 판례(target=prec)
 실패 시 서버를 죽이지 않고 DEMO 데이터로 폴백한다. 로그에는 인증값이 담긴 URL을 남기지 않는다."""
 import xml.etree.ElementTree as ET
+from datetime import timedelta
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 
@@ -10,17 +11,21 @@ import requests
 
 from . import demo_data
 from .config import LAW_OC, NEWS_OFFLINE
-from .utils import KST, as_list, dig, log, norm_name
+from .utils import KST, as_list, dig, log, norm_name, now
 
 UA = {"User-Agent": "myHRRadar/1.0 (+internal HR briefing)"}
 LAW_SEARCH_URL = "https://www.law.go.kr/DRF/lawSearch.do"
 
 
 # ---------------- Google News RSS ----------------
-def google_news(query: str, limit: int = 6) -> list[dict]:
+def google_news(query: str, limit: int = 6, window: str = "7d") -> list[dict]:
+    """query가 빈 문자열이면 Google News 한국판 주요 뉴스(헤드라인) 피드를 쓴다."""
     if NEWS_OFFLINE:
-        return demo_data.demo_news(query)
-    url = f"https://news.google.com/rss/search?q={quote(query + ' when:7d')}&hl=ko&gl=KR&ceid=KR:ko"
+        return demo_data.demo_news(query or "주요 뉴스")
+    if query:
+        url = f"https://news.google.com/rss/search?q={quote(query + ' when:' + window)}&hl=ko&gl=KR&ceid=KR:ko"
+    else:
+        url = "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko"
     try:
         res = requests.get(url, headers=UA, timeout=10)
         res.raise_for_status()
@@ -29,6 +34,8 @@ def google_news(query: str, limit: int = 6) -> list[dict]:
         log(f"뉴스 수집 실패({type(e).__name__}) → DEMO 폴백: {query}", "collectors.google_news", "Google News")
         return demo_data.demo_news(query)
 
+    days = int(window[:-1]) if window[:-1].isdigit() and window.endswith("d") else 7
+    cutoff = now() - timedelta(days=days)
     out = []
     for it in root.iter("item"):
         title = (it.findtext("title") or "").strip()
@@ -37,7 +44,10 @@ def google_news(query: str, limit: int = 6) -> list[dict]:
             continue
         published = ""
         try:
-            published = parsedate_to_datetime(it.findtext("pubDate") or "").astimezone(KST).strftime("%Y-%m-%d %H:%M")
+            pub_dt = parsedate_to_datetime(it.findtext("pubDate") or "").astimezone(KST)
+            if pub_dt < cutoff:
+                continue  # 헤드라인 피드는 기간 필터가 없으므로 여기서 거른다
+            published = pub_dt.strftime("%Y-%m-%d %H:%M")
         except (TypeError, ValueError):
             pass
         out.append({

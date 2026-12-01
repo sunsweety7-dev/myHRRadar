@@ -17,7 +17,8 @@ from pydantic import BaseModel
 
 from . import collectors, db
 from .briefing import BUILDERS, run_job
-from .config import BRIEFINGS, CATCH_UP, FRONT_DIR, JOB_LABELS, SCHEDULE
+from . import llm
+from .config import BRIEFINGS, CATCH_UP, CATCH_UP_DAYS, FRONT_DIR, JOB_LABELS, SCHEDULE
 from .utils import KST, fail, log, now, ok, parse_ymd
 
 DOW = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -27,22 +28,54 @@ JOB_ORDER = ["radar", "news", "ai", "hiring", "labor", "weekly"]  # 레이더가
 scheduler = BackgroundScheduler(timezone=KST)
 
 
-def missed_jobs() -> list[str]:
-    """오늘 이미 돌았어야 하는데 성공 기록이 없는 작업 (PC가 꺼져 있던 경우 보충용)."""
-    n = now()
+def last_due(job: str, n=None):
+    """가장 최근에 '이미 돌았어야 하는' 예정 시각. CATCH_UP_DAYS 안에 없으면 None."""
+    n = n or now()
+    dow, h, m = SCHEDULE[job]
+    for back in range(CATCH_UP_DAYS + 1):
+        d = n - timedelta(days=back)
+        if dow != "*" and DOW.index(dow) != d.weekday():
+            continue
+        sched = d.replace(hour=h, minute=m, second=0, microsecond=0)
+        if sched <= n:
+            return sched
+    return None
+
+
+def missed_jobs(n=None) -> list[str]:
+    """마지막 예정 시각 이후 성공 기록이 없는 작업 (PC·서버가 꺼져 있던 기간 보충용).
+    여러 날을 놓쳤어도 작업당 1회만 돈다 (브리핑은 실행 시점 기준으로 최신 내용을 모은다)."""
     out = []
     for job in JOB_ORDER:
-        dow, h, m = SCHEDULE[job]
-        if dow != "*" and DOW.index(dow) != n.weekday():
-            continue
-        sched = n.replace(hour=h, minute=m, second=0, microsecond=0)
-        if n < sched:
+        due = last_due(job, n)
+        if due is None:
             continue
         last = db.last_run(job, "success")
-        if last and last["started_at"] >= sched.strftime("%Y-%m-%d %H:%M:%S"):
+        if last and last["started_at"] >= due.strftime("%Y-%m-%d %H:%M:%S"):
             continue
         out.append(job)
     return out
+
+
+def ops_alerts() -> list[dict]:
+    """대시보드 상단 운영 경고: 놓친 작업 · 마지막 실행 오류 · 24시간 내 DEMO/LLM 폴백."""
+    alerts = []
+    for job in missed_jobs():
+        due = last_due(job)
+        alerts.append({"level": "warn", "kind": "missed",
+                       "text": f"{JOB_LABELS[job]} 미실행 (예정 {due.strftime('%m-%d %H:%M')})"})
+    for job in JOB_ORDER:
+        last = db.last_run(job)
+        if last and last["status"] == "error":
+            alerts.append({"level": "error", "kind": "error",
+                           "text": f"{JOB_LABELS[job]} 실패 · {last['started_at'][5:16]} · {last['message'] or ''}"})
+    since = (now() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
+    for kind, pattern, label in (("demo", "%DEMO 폴백%", "DEMO 데이터로 대체"),
+                                 ("llm", "%LLM%폴백%", "LLM 보강 실패 → 규칙 기반 산출")):
+        n_ = db.count_logs_since(since, pattern)
+        if n_:
+            alerts.append({"level": "warn", "kind": kind, "text": f"최근 24시간 {label} {n_}건 (로그 확인)"})
+    return alerts
 
 
 def catch_up() -> None:
@@ -114,8 +147,9 @@ def health():
         "scheduler_running": scheduler.running,
         "law_api_mode": collectors.law_mode(),
         "jobs": rows,
-        "missed_today": missed,
+        "missed_today": missed,   # 하위 호환 키: 실제로는 '마지막 예정분 이후 미실행' 전체
         "errors": errors,
+        "llm_mode": llm.mode(),
         "healthy": scheduler.running and not missed and not errors,
     })
 
@@ -153,6 +187,8 @@ def dashboard():
         "briefings": latest,
         "radar": radar,
         "due_soon": due_soon,
+        "alerts": ops_alerts(),
+        "llm_mode": llm.mode(),
         "actions": db.list_actions(),
         "schedule": rows,
         "logs": db.recent_logs(40),

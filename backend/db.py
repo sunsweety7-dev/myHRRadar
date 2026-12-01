@@ -283,3 +283,8 @@ def add_log(ts, message, location, source) -> None:
 def recent_logs(limit: int = 40) -> list[dict]:
     with conn() as c:
         return [dict(r) for r in c.execute("SELECT * FROM logs ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def count_logs_since(since: str, like: str) -> int:
+    with conn() as c:
+        return c.execute("SELECT COUNT(*) FROM logs WHERE ts >= ? AND message LIKE ?", (since, like)).fetchone()[0]

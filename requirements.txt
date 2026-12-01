@@ -4,3 +4,4 @@ requests
 pydantic
 apscheduler>=3.10,<4
 tzdata
+anthropic>=2.0

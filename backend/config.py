@@ -27,6 +27,17 @@ REG_PATH = Path(os.getenv("HR_REG_PATH", BASE_DIR / "regulations" / "regulations
 LAW_OC = os.getenv("LAW_OC", "").strip()          # 국가법령정보 Open API 인증값
 NEWS_OFFLINE = os.getenv("NEWS_OFFLINE", "0") == "1"  # 1이면 뉴스도 DEMO 데이터 사용
 CATCH_UP = os.getenv("CATCH_UP", "1") == "1"      # 서버 시작 시 놓친 브리핑 보충 실행
+CATCH_UP_DAYS = int(os.getenv("CATCH_UP_DAYS", "7"))  # 마지막 성공 이후 며칠 전 예정분까지 보충할지
+
+# LLM 보강 단계 (Claude API). 키가 없거나 LLM_ENABLED=0이면 규칙 기반 산출로 동작한다.
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
+LLM_ENABLED = os.getenv("LLM_ENABLED", "1") == "1"
+LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5-5")
+LLM_EFFORT = os.getenv("LLM_EFFORT", "low")       # low | medium | high — 요약·분류 위주라 low로 시작
+
+# 판례 수집 품질 기준
+PREC_MAX_AGE_YEARS = int(os.getenv("PREC_MAX_AGE_YEARS", "10"))  # 이보다 오래된 판례는 학습 카드에서 제외
+LABOR_PREC_COUNT = int(os.getenv("LABOR_PREC_COUNT", "9"))       # 수요 노무 학습 판례 수
 
 DEFAULT_WATCH_LAWS = [
     "근로기준법",
@@ -42,8 +53,11 @@ WATCH_LAWS = [s.strip() for s in os.getenv("WATCH_LAWS", ",".join(DEFAULT_WATCH_
 # 정기 브리핑 정의 (MOM 제외)
 BRIEFINGS = {
     "news": {
-        "no": "01", "name": "Daily News", "desc": "종합 뉴스·트렌드", "group": "intel",
-        "queries": ["인사 노무 HR 동향", "고용노동부 정책 발표", "기업 조직문화 트렌드"],
+        "no": "01", "name": "Daily News", "desc": "국내외 종합 뉴스·배경·영향", "group": "intel",
+        # "" = Google News 한국판 주요 뉴스(헤드라인). 나머지는 분야별 보강 검색어.
+        "queries": ["", "경제 금리 환율 증시", "국제 정세 미국 중국", "정부 정책 발표",
+                    "AI 반도체 산업", "고용노동부 노동 정책"],
+        "window": "1d", "fallback_window": "2d",  # 최근 24시간, 부족하면 48시간까지 확대
     },
     "ai": {
         "no": "02", "name": "AI Briefing", "desc": "AI 동향·업무 적용", "group": "intel",
@@ -51,7 +65,9 @@ BRIEFINGS = {
     },
     "labor": {
         "no": "03", "name": "수요 노무 학습", "desc": "사례·전문지식", "group": "dev",
-        "queries": ["연장근로", "통상임금", "해고", "직장 내 괴롭힘"],   # 판례 검색어
+        # 판례 검색어 (판례명 기준 검색). 돌아가며 최신 판례를 1건씩 뽑아 9건을 채운다.
+        "queries": ["연장근로", "통상임금", "해고", "직장 내 괴롭힘", "임금", "퇴직금",
+                    "근로자성", "육아휴직", "전보", "징계", "산업재해", "차별"],
     },
     "weekly": {
         "no": "04", "name": "금요 HR 브리핑", "desc": "최신 판례·제도 + 주간 정리", "group": "dev",

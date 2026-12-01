@@ -13,9 +13,12 @@ os.environ.update({
     "LAW_OC": "",            # 키 없음 → 법령/판례 DEMO
     "NEWS_OFFLINE": "1",     # 뉴스 DEMO
     "CATCH_UP": "0",
+    "LLM_ENABLED": "0",      # Claude API 호출 없음 → 규칙 기반 산출 검증 (LLM 경로는 아래에서 가짜 응답으로 검증)
     "HR_REG_PATH": str(Path(__file__).resolve().parent / "sample_regulations.json"),  # 예시 매핑으로 고정 검증
 })
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows 콘솔(cp949)에서도 ✅/❌ 출력
 
 from backend import db  # noqa: E402
 from backend.briefing import run_job  # noqa: E402
@@ -144,6 +147,89 @@ try:
         check("기한 7일 이내 액션만 due_soon에 포함", "7일 이내 테스트" in _due and "8일 이후 테스트" not in _due and "완료 테스트" not in _due, str(_due))
 except ImportError as e:
     check("FastAPI TestClient 사용 가능", False, f"{e} (pip install httpx)")
+
+# 7. 1단계 고도화: 판례 품질 · LLM 보강(가짜 응답) · 놓친 작업 보충 · 운영 경고
+from backend import briefing as _b, collectors as _col, llm as _llm  # noqa: E402
+from backend.utils import now as _now2  # noqa: E402
+
+check("LLM 미설정 시 OFF·호출 안 함", _llm.mode() == "OFF" and _llm.enrich_news([{"title": "t"}]) is None)
+check("병합 사건명 중복 제거", _b.clean_case_name("임금·임금·손해배상") == "임금·손해배상")
+
+_orig_search = _col.search_precedents
+_old = (_now2().date().replace(year=_now2().year - 30)).strftime("%Y%m%d")
+_new = _now2().date().strftime("%Y%m%d")
+
+
+def _fake_precs(q, display=3):
+    return [
+        {"case_id": f"o-{q}", "case_name": f"{q} 옛 사건", "case_no": f"OLD-{q}", "date": _old,
+         "court": "고등법원", "kind": "", "link": "https://www.law.go.kr/x", "source": "테스트"},
+        {"case_id": f"n-{q}", "case_name": f"{q} 사건·{q} 사건", "case_no": f"NEW-{q}", "date": _new,
+         "court": "대법원", "kind": "", "link": "https://www.law.go.kr/y", "source": "테스트"},
+    ]
+
+
+_col.search_precedents = _fake_precs
+try:
+    picked = _b.collect_precedents(["가", "나", "다"], per_query=3, total=2)
+finally:
+    _col.search_precedents = _orig_search
+check("판례: 오래된 판례 제외", all(not p["meta"]["case_no"].startswith("OLD") for p in picked))
+check("판례: total 상한 적용", len(picked) == 2, str(len(picked)))
+check("판례: 사건명 정리 반영", picked[0]["title"] == "가 사건")
+
+r_l = run_job("labor")
+lab = db.latest_briefing("labor")["body_md"]
+check("노무 학습: 9건 이하 · 체크리스트 2개 이상", r_l["status"] == "success" and r_l["result"]["item_count"] <= 9
+      and lab.count("  - [ ] ") >= 2 * max(1, r_l["result"]["item_count"]))
+
+_orig_news, _orig_labor, _orig_ai = _llm.enrich_news, _llm.enrich_ai, _llm.enrich_labor
+_llm.enrich_news = lambda items: {"three_line_summary": ["요약1", "요약2", "요약3"],
+                                  "picks": [{"index": 1, "section": "경제", "background": "배경문장",
+                                             "impact": "영향문장", "outlook": "전망문장"},
+                                            {"index": 999, "section": "국내", "background": "x", "impact": "x",
+                                             "outlook": "x"}]}
+_llm.enrich_ai = lambda items: {"three_line_summary": ["a"], "points": [
+    {"task": "채용 공고 초안", "how": "AI로 초안 작성", "horizon": "바로 적용", "related": [1, 99], "caution": ""}]}
+_llm.enrich_labor = lambda precs: {"cards": [{"index": 1, "issue": "쟁점문장", "lesson": "시사점문장",
+                                              "questions": ["질문A?", "질문B?"], "reg_fit": []}]}
+try:
+    run_job("news"); run_job("ai"); run_job("labor")
+finally:
+    _llm.enrich_news, _llm.enrich_ai, _llm.enrich_labor = _orig_news, _orig_ai, _orig_labor
+nb = db.latest_briefing("news")["body_md"]
+check("News LLM 보강: 3줄 요약·배경·영향·전망·출처 링크", all(k in nb for k in ("3줄 요약", "배경문장", "영향문장", "전망문장"))
+      and "](http" in nb)
+check("News LLM 보강: 범위 밖 index는 무시", nb.count("### ") == 1)
+check("News에 쇼츠 대본 없음", "쇼츠" not in nb and "대본" not in nb)
+ab = db.latest_briefing("ai")["body_md"]
+check("AI 업무 적용 포인트(LLM)", "채용 공고 초안" in ab and "근거 기사 1번" in ab and "99번" not in ab)
+lb = db.latest_briefing("labor")["body_md"]
+check("노무 LLM 보강: 쟁점·시사점·맞춤 질문, 약한 사규 제외", "쟁점문장" in lb and "- [ ] 질문A?" in lb
+      and lb.split("### 2.")[0].count("직접 연결 사규 없음") == 1)
+
+try:
+    from backend import main as _main
+    from datetime import datetime as _dt, timedelta as _td2
+    from backend.utils import KST as _KST
+
+    _n = _dt(2026, 12, 1, 10, 0, tzinfo=_KST)  # 화요일 10:00
+    check("보충: 월요일 채용 보고 예정 시각 계산", _main.last_due("hiring", _n) == _dt(2026, 11, 30, 9, 0, tzinfo=_KST))
+    with db.conn() as c:
+        c.execute("DELETE FROM job_runs")
+        c.execute("INSERT INTO job_runs (job, started_at, status) VALUES ('hiring','2026-11-28 09:00:00','success')")
+        c.execute("INSERT INTO job_runs (job, started_at, status) VALUES ('labor','2026-11-26 09:00:01','success')")
+    missed = _main.missed_jobs(_n)
+    check("보충: 며칠 꺼져 있어도 놓친 작업 감지(오늘 외)", "hiring" in missed and "labor" not in missed, str(missed))
+    with db.conn() as c:
+        c.execute("INSERT INTO job_runs (job, started_at, status, message) VALUES ('ai', ?, 'error', 'boom')",
+                  (_now2().strftime("%Y-%m-%d %H:%M:%S"),))
+    from backend.utils import log as _log
+    _log("LLM 연결 실패(네트워크) → 규칙 기반 폴백", "test", "Claude API")
+    kinds = {a["kind"] for a in _main.ops_alerts()}
+    check("운영 경고: 실패·LLM 폴백 집계", {"error", "llm"} <= kinds, str(kinds))
+except ImportError as e:
+    check("main 모듈 import", False, str(e))
 
 # 6. 로그 포맷
 log_row = db.recent_logs(1)[0]

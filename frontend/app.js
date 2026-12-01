@@ -121,6 +121,17 @@ function renderActions(d) {
   });
 }
 
+function renderOpsBanner(d) {
+  const box = $("opsBanner");
+  const list = d.alerts || [];
+  const lb = $("llmBadge");
+  if (lb) { lb.textContent = "AI 보강 " + (d.llm_mode || "-"); lb.className = "badge " + (d.llm_mode === "ON" ? "livekey" : "demo"); }
+  if (!list.length) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  box.innerHTML = `<b>⚠️ 운영 점검 필요 ${list.length}건</b><ul>` + list.map((a) =>
+    `<li>${a.level === "error" ? "✖" : "•"} ${esc(a.text)}</li>`).join("") + "</ul>";
+}
+
 function renderDueBanner(d) {
   const box = $("dueBanner");
   const list = d.due_soon || [];
@@ -196,7 +207,7 @@ async function load() {
   try {
     const d = await api("/api/dashboard");
     state.data = d;
-    renderHeader(d); renderDueBanner(d); renderTabs(d); renderBrief(d); renderRadar(d); renderActions(d);
+    renderHeader(d); renderOpsBanner(d); renderDueBanner(d); renderTabs(d); renderBrief(d); renderRadar(d); renderActions(d);
     renderSchedule(d); renderControls(d); renderLogs(d);
   } catch (e) { toast("대시보드 로드 실패: " + e.message); }
 }

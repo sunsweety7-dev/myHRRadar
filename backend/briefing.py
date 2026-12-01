@@ -2,10 +2,10 @@
 모든 항목에 출처 링크와 '우리 회사 영향(관련 사규)'을 붙인다."""
 from datetime import timedelta
 
-from . import ceo_report, collectors, db
-from .config import BRIEF_DIR, BRIEFINGS, JOB_LABELS
+from . import ceo_report, collectors, db, llm
+from .config import BRIEF_DIR, BRIEFINGS, JOB_LABELS, LABOR_PREC_COUNT, PREC_MAX_AGE_YEARS
 from .radar import LEVEL_ICON, load_regulations, reg_label, regs_by_text, run_radar
-from .utils import fmt_ymd, log, now, uid_of
+from .utils import fmt_ymd, log, now, parse_ymd, uid_of
 
 WEEKDAY = "월화수목금토일"
 
@@ -62,12 +62,12 @@ def _radar_lines(items: list[dict]) -> list[str]:
     return lines
 
 
-def collect_news(category: str, queries: list[str], per_query: int = 6) -> list[dict]:
+def collect_news(category: str, queries: list[str], per_query: int = 6, window: str = "7d") -> list[dict]:
     """RSS 수집 → 사규 키워드 태깅 → DB 적재. 새로 들어온 항목만 반환."""
     regs = load_regulations()
     new_items, seen = [], set()
     for q in queries:
-        for n in collectors.google_news(q, per_query):
+        for n in collectors.google_news(q, per_query, window):
             title_key = n["title"].rsplit(" - ", 1)[0].strip()
             uid = uid_of(category, title_key)
             if uid in seen:
@@ -85,27 +85,51 @@ def collect_news(category: str, queries: list[str], per_query: int = 6) -> list[
     return new_items
 
 
-def collect_precedents(queries: list[str], per_query: int = 3) -> list[dict]:
-    """판례 수집 → DB 적재. 이번 실행에서 받은 판례 전체(신규 여부 표시) 반환."""
+def clean_case_name(name: str) -> str:
+    """병합 사건명이 '청구의소·청구의소'처럼 반복되면 한 번만 남긴다."""
+    parts = [x.strip() for x in (name or "").split("·") if x.strip()]
+    return "·".join(dict.fromkeys(parts)) or "(사건명 없음)"
+
+
+def collect_precedents(queries: list[str], per_query: int = 3, total: int | None = None) -> list[dict]:
+    """판례 수집 → 품질 필터(최근 N년·중복 제거) → DB 적재. 이번 실행에서 고른 판례(신규 여부 표시) 반환.
+    검색어별 후보를 최신순으로 정렬한 뒤 검색어를 돌아가며 1건씩 뽑는다(주제 쏠림 방지).
+    검색어당 최대 per_query건, total이 있으면 그 수까지만 쓴다."""
     regs = load_regulations()
-    out, seen = [], set()
+    today = now().date()
+    cutoff = today.replace(year=today.year - PREC_MAX_AGE_YEARS, day=min(today.day, 28))
+    pools = []
     for q in queries:
-        for p in collectors.search_precedents(q, per_query):
-            if p["case_no"] in seen:
-                continue
-            seen.add(p["case_no"])
-            matched = regs_by_text(f"{p['case_name']} {q}", regs)
-            item = {
-                "uid": uid_of("prec", p["case_no"]), "category": "prec",
-                "title": p["case_name"], "link": p["link"], "source": p["source"],
-                "published": fmt_ymd(p["date"]),
-                "summary": f"{p['court']} {fmt_ymd(p['date'])} 선고 · {p['case_no']}",
-                "level": "yellow" if matched else None,
-                "meta": {"query": q, "case_no": p["case_no"], "court": p["court"],
-                         "regs": [reg_label(r) for r in matched]},
-            }
-            item["is_new"] = db.insert_item(item)
-            out.append(item)
+        cands = [p for p in collectors.search_precedents(q, max(per_query * 5, 15))
+                 if not ((d := parse_ymd(p.get("date"))) and d < cutoff)]  # 너무 오래된 판례 제외
+        cands.sort(key=lambda x: parse_ymd(x.get("date")) or today, reverse=True)
+        pools.append((q, cands))
+
+    limit = total or per_query * len(queries)
+    out, seen = [], set()
+    for _round in range(per_query):
+        for q, cands in pools:
+            if len(out) >= limit:
+                break
+            while cands:
+                p = cands.pop(0)
+                if p["case_no"] in seen:
+                    continue
+                seen.add(p["case_no"])
+                name = clean_case_name(p["case_name"])
+                matched = regs_by_text(f"{name} {q}", regs)
+                item = {
+                    "uid": uid_of("prec", p["case_no"]), "category": "prec",
+                    "title": name, "link": p["link"], "source": p["source"],
+                    "published": fmt_ymd(p["date"]),
+                    "summary": f"{p['court']} {fmt_ymd(p['date'])} 선고 · {p['case_no']}",
+                    "level": "yellow" if matched else None,
+                    "meta": {"query": q, "case_no": p["case_no"], "court": p["court"],
+                             "regs": [reg_label(r) for r in matched]},
+                }
+                item["is_new"] = db.insert_item(item)
+                out.append(item)
+                break
     return out
 
 
@@ -125,15 +149,59 @@ def _header(btype: str, summary: str) -> tuple[str, list[str]]:
 
 
 # ---------------- 브리핑 5종 ----------------
+AI_NOTE = "> 🤖 해설은 기사 제목을 바탕으로 AI가 작성한 초안입니다. 사실관계는 원문 링크로 확인하세요."
+
+
+def _three_lines(ai: dict | None) -> list[str]:
+    summary = [x for x in (ai or {}).get("three_line_summary", []) if x][:3]
+    if not summary:
+        return []
+    return ["## 📌 오늘의 3줄 요약", *[f"{i}. {x}" for i, x in enumerate(summary, 1)], ""]
+
+
 def build_news() -> dict:
-    new = _sort_impact_first(collect_news("news", BRIEFINGS["news"]["queries"]))
-    items = new or db.recent_items("news", 8)
+    cfg = BRIEFINGS["news"]
+    new = collect_news("news", cfg["queries"], 6, cfg.get("window", "1d"))
+    widened = False
+    if len(new) < 5 and cfg.get("fallback_window"):
+        # 최근 24시간 기사가 부족하면 48시간까지 넓힌다 (확대 사실을 본문에 표시)
+        new += collect_news("news", cfg["queries"], 6, cfg["fallback_window"])
+        widened = True
+    new = _sort_impact_first(new)
+    items = new or db.recent_items("news", 12)
     impact = sum(1 for i in items if (i.get("meta") or {}).get("regs"))
-    title, lines = _header("news", f"신규 {len(new)}건 · 사규 관련 {impact}건")
+    title, lines = _header("news", f"신규 {len(new)}건 · 사규 관련 {impact}건"
+                           + (" · 검색 범위 48시간으로 확대" if widened else ""))
     alerts = [i for i in db.items_since("radar", _day_start()) if i.get("level") in ("red", "yellow")]
     if alerts:
         lines += ["## 🚨 오늘의 법령 레이더", *_radar_lines(alerts), ""]
-    lines += ["## 주요 뉴스" if new else "## 주요 뉴스 (신규 없음 · 최근 수집분)", *_news_lines(items[:10])]
+
+    cands = items[:20]
+    ai = llm.enrich_news(cands)
+    picks, used = [], set()
+    for pk in (ai or {}).get("picks", []):
+        idx = pk.get("index", 0)
+        if 1 <= idx <= len(cands) and idx not in used:
+            used.add(idx)
+            picks.append(pk)
+    if picks:
+        lines += _three_lines(ai)
+        lines.append("## 주요 뉴스")
+        for n, pk in enumerate(picks, 1):
+            it = cands[pk["index"] - 1]
+            lines += [f"### {n}. [{pk['section']}] [{it['title']}]({it['link']})",
+                      f"- 출처: {it.get('source') or ''} · {it.get('published') or ''}",
+                      f"- 배경: {pk['background']}", f"- 영향: {pk['impact']}", f"- 전망: {pk['outlook']}"]
+            regs = (it.get("meta") or {}).get("regs")
+            if regs:
+                lines.append(f"- 🏷 우리 회사 영향 검토: {', '.join(regs)}")
+            lines.append("")
+        rest = [it for i, it in enumerate(cands, 1) if i not in used][:8]
+        if rest:
+            lines += ["## 그 밖의 기사", *_news_lines(rest), ""]
+        lines.append(AI_NOTE)
+    else:
+        lines += ["## 주요 뉴스" if new else "## 주요 뉴스 (신규 없음 · 최근 수집분)", *_news_lines(items[:10])]
     return _save("news", title, lines, len(new))
 
 
@@ -141,11 +209,26 @@ def build_ai() -> dict:
     new = _sort_impact_first(collect_news("ai", BRIEFINGS["ai"]["queries"]))
     items = new or db.recent_items("ai", 8)
     title, lines = _header("ai", f"신규 {len(new)}건")
-    lines += ["## AI 동향", *_news_lines(items[:10]), ""]
-    text = " ".join(i["title"] for i in items)
-    hints = [h for k, h in AI_HINTS if k in text] or ["이번 주 AI 동향 중 HR 반복 업무에 적용할 사례 1건 선정"]
-    lines += ["## 💡 업무 적용 포인트", *[f"- {h}" for h in dict.fromkeys(hints)],
-              "", "> 심화 분석은 Claude Code에서 `/briefing ai` 실행 시 briefing-writer가 보강합니다."]
+    cands = items[:12]
+    ai = llm.enrich_ai(cands)
+    points = (ai or {}).get("points") or []
+    if points:
+        lines += _three_lines(ai)
+    lines += ["## AI 동향", *_news_lines(cands[:10]), ""]
+    if points:
+        lines.append("## 💡 업무 적용 포인트")
+        for i, pt in enumerate(points, 1):
+            refs = ", ".join(f"{r}번" for r in pt.get("related", []) if 1 <= r <= min(len(cands), 10))
+            lines.append(f"{i}. **{pt['task']}** ({pt['horizon']}) — {pt['how']}"
+                         + (f" · 근거 기사 {refs}" if refs else ""))
+            if pt.get("caution"):
+                lines.append(f"   - ⚠️ {pt['caution']}")
+        lines += ["", AI_NOTE]
+    else:
+        text = " ".join(i["title"] for i in items)
+        hints = [h for k, h in AI_HINTS if k in text] or ["이번 주 AI 동향 중 HR 반복 업무에 적용할 사례 1건 선정"]
+        lines += ["## 💡 업무 적용 포인트", *[f"- {h}" for h in dict.fromkeys(hints)],
+                  "", "> 심화 분석은 Claude Code에서 `/briefing ai` 실행 시 briefing-writer가 보강합니다."]
     return _save("ai", title, lines, len(new))
 
 
@@ -161,20 +244,37 @@ def build_hiring() -> dict:
     return _save("hiring", title, lines, len(new))
 
 
+def _fallback_questions(regs: list[str]) -> list[str]:
+    if regs:
+        return [f"{regs[0]}의 현재 문구·운영이 이 판결의 판단 기준과 어긋나는 부분은 없는가?",
+                "최근 1년 안에 우리 회사에서 비슷한 쟁점의 사례·문의가 있었는가?"]
+    return ["우리 회사 운영 관행에 비슷한 사례가 있는가?",
+            "관련 내용을 다루는 사규 조항이 없다면 신설이 필요한가?"]
+
+
 def build_labor() -> dict:
-    precs = collect_precedents(BRIEFINGS["labor"]["queries"])
+    precs = collect_precedents(BRIEFINGS["labor"]["queries"], per_query=3, total=LABOR_PREC_COUNT)
     radar_week = db.items_since("radar", _week_start())
     title, lines = _header("labor", f"판례 {len(precs)}건 · 이번 주 법령 변경 {len(radar_week)}건")
-    lines += ["## 📚 이번 주 학습 카드"]
+    ai = llm.enrich_labor(precs)
+    cards = {c["index"]: c for c in (ai or {}).get("cards", [])}
+    lines.append("## 📚 이번 주 학습 카드")
     for i, p in enumerate(precs, 1):
         regs = p["meta"]["regs"]
+        card = cards.get(i)
+        if card:  # LLM이 관련이 약하다고 본 사규는 뺀다
+            regs = [regs[j - 1] for j in card.get("reg_fit", []) if 1 <= j <= len(regs)]
         lines += [
             f"### {i}. {p['title']}{' 🆕' if p.get('is_new') else ''}",
             f"- {p['summary']} · [원문]({p['link']}) · 출처: {p['source']}",
-            f"- 🏷 관련 사규: {', '.join(regs) if regs else '직접 연결 사규 없음'}",
-            f"- ✅ 체크 질문: {('우리 ' + regs[0] + '는 이 판단 기준을 반영하고 있는가?') if regs else '우리 운영 관행에 비슷한 사례가 있는가?'}",
-            "",
         ]
+        if card:
+            lines += [f"- 쟁점: {card['issue']}", f"- 실무 시사점: {card['lesson']}"]
+        lines.append(f"- 🏷 관련 사규: {', '.join(regs) if regs else '직접 연결 사규 없음'}")
+        questions = [q for q in (card or {}).get("questions", []) if q][:3] or _fallback_questions(regs)
+        lines += ["- ✅ 체크 질문:", *[f"  - [ ] {q}" for q in questions], ""]
+    if cards:
+        lines += ["> 🤖 쟁점·시사점·체크 질문은 사건명을 바탕으로 AI가 작성한 초안입니다. 판결 내용은 원문으로 확인하세요.", ""]
     if radar_week:
         lines += ["## ⚖️ 이번 주 실제 법령 변경 (실무 연결)", *_radar_lines(radar_week)]
     return _save("labor", title, lines, len(precs))
